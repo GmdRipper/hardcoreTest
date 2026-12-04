@@ -1,12 +1,7 @@
 --[[
-
-	NOTICEMENT!!!! (READ)
-		YOU ARE ALLOWED TO PUBLISH IT AT YOUR SERVER.
-		YOU ARE ALLOWED TO MODIFY IT BUT YOU ARE NOT ALLOWED TO PUBLISH MODIFIED VERSION.
-		Authorized People (can do anything): BasicallyAlex#8579, MuhammadGames#0017, Seek#4541, yessir12112131#0628
-		I recommend you publishing this script with loadstring.
-		MADE BY iCherryKardess#0001
-
+        ONLY WORKS ON HOTEL-
+        MADE BY iCherryKardess#0001
+		FIXED BY GmdRipper
 ]]
 
 -- Noticement
