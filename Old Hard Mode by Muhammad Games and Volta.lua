@@ -1,3 +1,6 @@
+-- ONLY WORKS ON HOTEL-
+-- FIXED BY GmdRipper
+
 print(os.date("%B"))
 
 print("Loading")
