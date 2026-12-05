@@ -1,4 +1,63 @@
 local G = getgenv()
+
+local function loadJumpImage(assetValue, cachePrefix)
+    if typeof(assetValue) ~= "string" then
+        return ""
+    end
+
+    if assetValue:match("^rbxassetid://") or assetValue:match("^rbxasset://") then
+        return assetValue
+    end
+
+    if assetValue:match("^https?://") and writefile and (getcustomasset or getsynasset) and isfile then
+        local fileName = (cachePrefix or "jump_img") .. ".png"
+        if not isfile(fileName) then
+            local ok, data = pcall(function()
+                return game:HttpGet(assetValue)
+            end)
+            if ok and data and #data > 0 then
+                pcall(function()
+                    writefile(fileName, data)
+                end)
+            end
+        end
+
+        if isfile(fileName) then
+            local ok, asset = pcall(function()
+                return (getcustomasset or getsynasset)(fileName)
+            end)
+            if ok and asset then
+                return asset
+            end
+        end
+    end
+
+    return assetValue
+end
+
+local function loadJumpSound(soundConfig)
+    if type(soundConfig) ~= "table" or not soundConfig[1] then
+        return nil
+    end
+
+    local sound = Instance.new("Sound")
+    local numberId = tostring(soundConfig[1]):gsub("%D", "")
+    sound.SoundId = "rbxassetid://" .. numberId
+    sound.Parent = workspace
+
+    if type(soundConfig[2]) == "table" then
+        for prop, val in pairs(soundConfig[2]) do
+            if prop ~= "SoundId" and prop ~= "Parent" then
+                pcall(function()
+                    sound[prop] = val
+                end)
+            end
+        end
+    end
+
+    return sound
+end
+
 G.LoadGithubModel = function(url, forceRefresh, retryCount)
     retryCount = retryCount or 0
 
@@ -113,11 +172,7 @@ local DearGodDeathAchievement = {
     Image = "rbxassetid://134985910235612",
 }
 
-local function showReboundStyleAchievement(achievementData, flagName)
-    if workspace:FindFirstChild(flagName) then
-        return
-    end
-
+local function showReboundStyleAchievement(achievementData)
     local player = game:GetService("Players").LocalPlayer
     local tweenService = game:GetService("TweenService")
     local playerGui = player and player:FindFirstChild("PlayerGui")
@@ -128,11 +183,6 @@ local function showReboundStyleAchievement(achievementData, flagName)
     if not template then
         return
     end
-
-    local obtainedBadge = Instance.new("BoolValue")
-    obtainedBadge.Name = flagName
-    obtainedBadge.Value = true
-    obtainedBadge.Parent = workspace
 
     task.spawn(function()
         local frame = template:Clone()
@@ -167,181 +217,226 @@ local function showReboundStyleAchievement(achievementData, flagName)
 end
 
 local function GiveDearGodAchievement()
-    showReboundStyleAchievement(DearGodAchievement, "DearGodAchievement")
+    showReboundStyleAchievement(DearGodAchievement)
 end
 
 local function GiveDearGodDeathAchievement()
-    showReboundStyleAchievement(DearGodDeathAchievement, "DearGodDeathAchievement")
+    showReboundStyleAchievement(DearGodDeathAchievement)
+end
+
+local DeerGodJumpscareConfig = {
+    Image1 = "rbxassetid://11394027278",
+    Image2 = "rbxassetid://11395249153",
+    Shake = true,
+    Sound1 = {
+        10483790459,
+        { Volume = 0.5 },
+    },
+    Sound2 = {
+        10483837590,
+        { Volume = 0.5 },
+    },
+    Flashing = {
+        true,
+        Color3.fromRGB(48, 25, 52),
+    },
+    Tease = {
+        false,
+        Min = 1,
+        Max = 1,
+    },
+}
+
+local function runSpawnerJumpscare(config)
+    local tweenService = game:GetService("TweenService")
+    local coreGui = game:GetService("CoreGui")
+
+    local image1 = loadJumpImage(config.Image1, "deergod_jump1")
+    local image2 = loadJumpImage(config.Image2, "deergod_jump2")
+    local sound1 = config.Sound1 and loadJumpSound(config.Sound1) or nil
+    local sound2 = config.Sound2 and loadJumpSound(config.Sound2) or nil
+
+    local JumpscareGui = Instance.new("ScreenGui")
+    local Background = Instance.new("Frame")
+    local Face = Instance.new("ImageLabel")
+
+    JumpscareGui.Name = "JumpscareGui"
+    JumpscareGui.IgnoreGuiInset = true
+    JumpscareGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+    Background.Name = "Background"
+    Background.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    Background.BorderSizePixel = 0
+    Background.Size = UDim2.new(1, 0, 1, 0)
+    Background.ZIndex = 999
+
+    Face.Name = "Face"
+    Face.AnchorPoint = Vector2.new(0.5, 0.5)
+    Face.BackgroundTransparency = 1
+    Face.Position = UDim2.new(0.5, 0, 0.5, 0)
+    Face.ResampleMode = Enum.ResamplerMode.Pixelated
+    Face.Size = UDim2.new(0, 150, 0, 150)
+    Face.Image = image1
+
+    Face.Parent = Background
+    Background.Parent = JumpscareGui
+
+    local parentSuccess = pcall(function()
+        JumpscareGui.Parent = coreGui
+    end)
+    if not parentSuccess or not JumpscareGui.Parent then
+        local player = game:GetService("Players").LocalPlayer
+        local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
+        if playerGui then
+            JumpscareGui.Parent = playerGui
+        end
+    end
+
+    local teaseConfig = config.Tease or { false, Min = 1, Max = 1 }
+    local absHeight = JumpscareGui.AbsoluteSize.Y
+    if absHeight <= 0 and workspace.CurrentCamera then
+        absHeight = workspace.CurrentCamera.ViewportSize.Y
+    end
+    if absHeight <= 0 then
+        absHeight = 720
+    end
+
+    local minTeaseSize = absHeight / 5
+    local maxTeaseSize = absHeight / 2.5
+
+    if teaseConfig[1] then
+        local teaseAmount = math.random(teaseConfig.Min or 1, teaseConfig.Max or 1)
+
+        if sound1 then
+            sound1:Play()
+        end
+
+        for _ = teaseConfig.Min or 1, teaseAmount do
+            task.wait(math.random(100, 200) / 100)
+
+            local growFactor = (maxTeaseSize - minTeaseSize) / math.max(teaseAmount, 1)
+            Face.Size = UDim2.new(0, Face.AbsoluteSize.X + growFactor, 0, Face.AbsoluteSize.Y + growFactor)
+        end
+
+        task.wait(math.random(100, 200) / 100)
+    end
+
+    if config.Flashing and config.Flashing[1] then
+        task.spawn(function()
+            while JumpscareGui.Parent do
+                Background.BackgroundColor3 = config.Flashing[2] or Color3.fromRGB(48, 25, 52)
+                task.wait(math.random(25, 100) / 1000)
+                Background.BackgroundColor3 = Color3.new(0, 0, 0)
+                task.wait(math.random(25, 100) / 1000)
+            end
+        end)
+    end
+
+    if config.Shake then
+        task.spawn(function()
+            local origin = Face.Position
+
+            while JumpscareGui.Parent do
+                Face.Position = origin + UDim2.new(0, math.random(-10, 10), 0, math.random(-10, 10))
+                Face.Rotation = math.random(-5, 5)
+
+                task.wait()
+            end
+        end)
+    end
+
+    Face.Image = image2
+    Face.Size = UDim2.new(0, maxTeaseSize, 0, maxTeaseSize)
+
+    if sound2 then
+        sound2:Play()
+    end
+
+    tweenService:Create(
+        Face,
+        TweenInfo.new(0.75),
+        {
+            Size = UDim2.new(0, absHeight * 3, 0, absHeight * 3),
+            ImageTransparency = 0.5
+        }
+    ):Play()
+
+    task.wait(0.75)
+    JumpscareGui:Destroy()
+
+    if sound1 then
+        sound1:Destroy()
+    end
+
+    if sound2 then
+        sound2:Destroy()
+    end
 end
 
 local deerGodThread = nil
 local currentEntity = nil
+local activeMovementConn = nil
 
--- DeerGod jumpscare
-local function playDeerGodJumpscare()
-    local player = game:GetService("Players").LocalPlayer
-
-    if not player then
-        return
-    end
-
-    local playerGui = player:FindFirstChildOfClass("PlayerGui")
-
-    if not playerGui then
-        return
-    end
-
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "DeerGodJumpscare"
-    screenGui.IgnoreGuiInset = true
-    screenGui.ResetOnSpawn = false
-    screenGui.DisplayOrder = 999999
-    screenGui.Parent = playerGui
-
-    -- Purple flashing overlay
-    local flash = Instance.new("Frame")
-    flash.Name = "Flashing"
-    flash.Size = UDim2.fromScale(1, 1)
-    flash.Position = UDim2.fromScale(0, 0)
-    flash.BackgroundColor3 = Color3.fromRGB(48, 25, 52)
-    flash.BorderSizePixel = 0
-    flash.ZIndex = 1
-    flash.Parent = screenGui
-
-    -- First jumpscare image
-    local image1 = Instance.new("ImageLabel")
-    image1.Name = "Image1"
-    image1.AnchorPoint = Vector2.new(0.5, 0.5)
-    image1.Position = UDim2.fromScale(0.5, 0.5)
-    image1.Size = UDim2.fromScale(0.9, 0.9)
-    image1.BackgroundTransparency = 1
-    image1.Image = "rbxassetid://11394027278"
-    image1.ScaleType = Enum.ScaleType.Fit
-    image1.ImageTransparency = 0
-    image1.ZIndex = 2
-    image1.Parent = screenGui
-
-    -- Second image uses the same asset as the original settings
-    local image2 = Instance.new("ImageLabel")
-    image2.Name = "Image2"
-    image2.AnchorPoint = Vector2.new(0.5, 0.5)
-    image2.Position = UDim2.fromScale(0.5, 0.5)
-    image2.Size = UDim2.fromScale(0.9, 0.9)
-    image2.BackgroundTransparency = 1
-    image2.Image = "rbxassetid://11395249153"
-    image2.ScaleType = Enum.ScaleType.Fit
-    image2.ImageTransparency = 1
-    image2.ZIndex = 3
-    image2.Parent = screenGui
-
-    -- Sound 1
-    local sound1 = Instance.new("Sound")
-    sound1.Name = "DeerGodSound1"
-    sound1.SoundId = "rbxassetid://10483790459"
-    sound1.Volume = 0.5
-    sound1.Parent = screenGui
-
-    -- Sound 2
-    local sound2 = Instance.new("Sound")
-    sound2.Name = "DeerGodSound2"
-    sound2.SoundId = "rbxassetid://10483837590"
-    sound2.Volume = 0.5
-    sound2.Parent = screenGui
-
-    -- Mute other game sounds during the jumpscare
-    local originalVolumes = {}
-    local function muteOtherSound(obj)
-        if obj:IsA("Sound")
-            and obj ~= sound1
-            and obj ~= sound2
-            and originalVolumes[obj] == nil then
-            originalVolumes[obj] = obj.Volume
-            obj.Volume = 0
+local function setEntityCFrame(entity, entityPart, cf)
+    if typeof(entity) == "Instance" and entity:IsA("Model") then
+        if entity.PrimaryPart then
+            entity:PivotTo(cf)
+            return
         end
     end
-    for _, obj in ipairs(game:GetDescendants()) do
-        muteOtherSound(obj)
+    if entityPart and entityPart.Parent then
+        entityPart.CFrame = cf
     end
-    local muteConnection = game.DescendantAdded:Connect(function(obj)
-        muteOtherSound(obj)
-    end)
-    local function restoreOtherSounds()
-        if muteConnection then
-            muteConnection:Disconnect()
-            muteConnection = nil
-        end
-        for sound, oldVolume in pairs(originalVolumes) do
-            pcall(function()
-                if sound.Parent then
-                    sound.Volume = oldVolume
-                end
-            end)
-        end
+end
+
+local function dragEntityToPos(entity, entityPart, pos, speed)
+    if activeMovementConn then
+        activeMovementConn:Disconnect()
+        activeMovementConn = nil
     end
 
-    -- Start the jumpscare sound immediately
-    local active = true
-    local startTime = os.clock()
+    local runService = game:GetService("RunService")
+    local targetPos = Vector3.new(pos.X, pos.Y, pos.Z)
 
-    pcall(function()
-        sound1:Play()
-        sound2:Play()
-    end)
-
-    -- Image shake and flashing
-    task.spawn(function()
-        while active and screenGui.Parent do
-            local elapsed = os.clock() - startTime
-
-            -- Switch image after 0.35 seconds
-            if elapsed >= 0.35 and image1.ImageTransparency == 0 then
-                image1.ImageTransparency = 1
-                image2.ImageTransparency = 0
+    activeMovementConn = runService.Stepped:Connect(function(_, step)
+        if not entity or not entity.Parent or not entityPart or not entityPart.Parent then
+            if activeMovementConn then
+                activeMovementConn:Disconnect()
+                activeMovementConn = nil
             end
+            return
+        end
 
-            -- Shake the currently visible image
-            local offsetX = math.random(-15, 15)
-            local offsetY = math.random(-15, 15)
+        if entity:GetAttribute("NoAI") then
+            return
+        end
 
-            local currentImage
+        local currentPos = entityPart.Position
+        local diff = targetPos - currentPos
 
-            if image2.ImageTransparency == 0 then
-                currentImage = image2
-            else
-                currentImage = image1
+        if diff.Magnitude > 0.1 then
+            local stepDist = math.min(step * speed, diff.Magnitude)
+            setEntityCFrame(entity, entityPart, CFrame.new(currentPos + diff.Unit * stepDist))
+        else
+            if activeMovementConn then
+                activeMovementConn:Disconnect()
+                activeMovementConn = nil
             end
-
-            currentImage.Position = UDim2.new(
-                0.5, offsetX,
-                0.5, offsetY
-            )
-
-            -- Purple and black flashes
-            if math.floor(elapsed * 10) % 2 == 0 then
-                flash.BackgroundColor3 = Color3.fromRGB(48, 25, 52)
-            else
-                flash.BackgroundColor3 = Color3.new(0, 0, 0)
-            end
-            flash.BackgroundTransparency = 0
-
-            task.wait(0.04)
         end
     end)
 
-    -- Keep the jumpscare visible before applying damage
-    task.wait(0.75)
-
-    active = false
-
-    restoreOtherSounds()
-    if screenGui then
-        screenGui:Destroy()
-    end
+    repeat
+        task.wait()
+    until not activeMovementConn or not activeMovementConn.Connected
 end
 
 local function DeerGod()
     if deerGodThread then
         pcall(function()
+            if activeMovementConn then
+                activeMovementConn:Disconnect()
+                activeMovementConn = nil
+            end
             if currentEntity then
                 currentEntity:Destroy()
                 currentEntity = nil
@@ -421,10 +516,9 @@ local function DeerGod()
 
     local entity = nil
     local killed = false
-    local ambruhspeed = 15
-    local DEF_SPEED = 9999
-    local storer = ambruhspeed
-    local ambruhheight = Vector3.new(0, 3.4, 0)
+    local moveSpeed = 15
+    local heightOffset = 0
+    local heightVector = Vector3.new(0, 3.5 + heightOffset, 0)
 
     local rawUrl =
         "https://raw.githubusercontent.com/Francisco1692qzd/RevivedOldHardcore/main/oldDeerGod.rbxm"
@@ -436,8 +530,13 @@ local function DeerGod()
 
         if success and result then
             entity = result
-            entity.Parent = workspace
-            currentEntity = entity
+            if entity:IsA("Model") then
+                entity.PrimaryPart = entity.PrimaryPart or entity:FindFirstChildWhichIsA("BasePart")
+                if entity.PrimaryPart then
+                    entity.PrimaryPart.Anchored = true
+                end
+            end
+            entity:SetAttribute("NoAI", false)
         else
             return
         end
@@ -447,13 +546,48 @@ local function DeerGod()
         return
     end
 
-    local entityPart = entity:FindFirstChildWhichIsA("BasePart")
+    local entityPart = (entity:IsA("Model") and entity.PrimaryPart) or entity:FindFirstChildWhichIsA("BasePart")
 
     if not entityPart then
         entity:Destroy()
         currentEntity = nil
         return
     end
+
+    entityPart.Anchored = true
+
+    -- Collect nodes like in Spawner.runEntity
+    local entityNodes = {}
+    for _, room in ipairs(currentRooms:GetChildren()) do
+        local nodes = room:FindFirstChild("Nodes")
+        if nodes then
+            local sortedNodes = nodes:GetChildren()
+            table.sort(sortedNodes, function(a, b)
+                local numA = tonumber(a.Name)
+                local numB = tonumber(b.Name)
+                if numA and numB then
+                    return numA < numB
+                end
+                return a.Name < b.Name
+            end)
+
+            for _, node in ipairs(sortedNodes) do
+                entityNodes[#entityNodes + 1] = node
+            end
+        end
+    end
+
+    if #entityNodes == 0 then
+        entity:Destroy()
+        currentEntity = nil
+        return
+    end
+
+    -- Spawn position like in Spawner.runEntity
+    local startNodeOffset = 50
+    setEntityCFrame(entity, entityPart, entityNodes[1].CFrame * CFrame.new(0, 0, startNodeOffset) + heightVector)
+    entity.Parent = workspace
+    currentEntity = entity
 
     local function canSeeTarget(target, size)
         if killed then
@@ -476,14 +610,6 @@ local function DeerGod()
         local hit = workspace:FindPartOnRay(ray, entity)
 
         return hit ~= nil and hit:IsDescendantOf(target)
-    end
-
-    local function GetTime(dist, speed)
-        if speed <= 0 then
-            speed = 1
-        end
-
-        return dist / speed
     end
 
     local function ForceDeerGodDeathHint(char)
@@ -563,7 +689,9 @@ local function DeerGod()
                         end
                     end)
 
-                    pcall(playDeerGodJumpscare)
+                    pcall(function()
+                        runSpawnerJumpscare(DeerGodJumpscareConfig)
+                    end)
 
                     ForceDeerGodDeathHint(character)
 
@@ -604,67 +732,32 @@ local function DeerGod()
         end
     end)
 
-    -- Movement
-    ambruhspeed = DEF_SPEED
-
-    for i = 1, latestRoomValue + 1 do
+    -- Movement along collected nodes
+    local enteredRooms = {}
+    for nodeIdx = 1, #entityNodes do
         if not entityPart or not entityPart.Parent then
             break
         end
 
-        local room = currentRooms:FindFirstChild(tostring(i))
-
-        if room then
-            pcall(function()
-                if required.breakLights then
-                    required.breakLights(room)
-                end
-            end)
-
-            if room:FindFirstChild("Nodes") then
-                local nodes = room.Nodes
-
-                local nodeList = {}
-
-                for _, node in ipairs(nodes:GetChildren()) do
-                    table.insert(nodeList, node)
-                end
-
-                table.sort(nodeList, function(a, b)
-                    local numA = tonumber(a.Name) or 0
-                    local numB = tonumber(b.Name) or 0
-
-                    return numA < numB
-                end)
-
-                for _, node in ipairs(nodeList) do
-                    if not entityPart or not entityPart.Parent then
-                        break
+        local node = entityNodes[nodeIdx]
+        if node and node.Parent then
+            local room = node:FindFirstAncestorWhichIsA("Model")
+            if room and not table.find(enteredRooms, room) then
+                table.insert(enteredRooms, room)
+                pcall(function()
+                    if required.breakLights then
+                        required.breakLights(room)
                     end
-
-                    local dist = (entityPart.Position - node.Position).Magnitude
-                    local tweenService = game:GetService("TweenService")
-
-                    local jerk = tweenService:Create(
-                        entityPart,
-                        TweenInfo.new(
-                            GetTime(dist, ambruhspeed),
-                            Enum.EasingStyle.Linear,
-                            Enum.EasingDirection.Out,
-                            0,
-                            false,
-                            0
-                        ),
-                        {CFrame = node.CFrame + ambruhheight}
-                    )
-
-                    jerk:Play()
-                    jerk.Completed:Wait()
-
-                    ambruhspeed = storer
-                end
+                end)
             end
+
+            dragEntityToPos(entity, entityPart, node.Position + heightVector, moveSpeed)
         end
+    end
+
+    if activeMovementConn then
+        activeMovementConn:Disconnect()
+        activeMovementConn = nil
     end
 
     -- Cleanup
@@ -674,12 +767,7 @@ local function DeerGod()
     currentEntity = nil
     task.wait(0.02)
 
-    -- Award achievement only once per game session if the player survived.
-    local player = game.Players.LocalPlayer
-    local character = player and player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-
-    if not killed and humanoid and humanoid.Health > 0 then
+    if not killed then
         GiveDearGodAchievement()
     end
 end
@@ -687,6 +775,10 @@ end
 -- Start the script
 if deerGodThread then
     pcall(function()
+        if activeMovementConn then
+            activeMovementConn:Disconnect()
+            activeMovementConn = nil
+        end
         if currentEntity then
             currentEntity:Destroy()
         end
