@@ -205,7 +205,8 @@ local function SpawnShocker()
     mainPart.Anchored = true
     mainPart.CanCollide = true
 
-    entity:PivotTo(Root.CFrame * CFrame.new(0, 0, -12))
+    local spawnDistance = math.random(5, 20)
+    entity:PivotTo(Root.CFrame * CFrame.new(0, 0, -spawnDistance))
     entity.Parent = workspace
 
     local spawnSound = entity:FindFirstChild("PlaySound")
@@ -215,10 +216,10 @@ local function SpawnShocker()
         spawnSound:Play()
     end
 
-    local lookingTime = 0
-    local hasAttacked = false
-
     local function isPlayerLooking()
+        if not mainPart or not mainPart.Parent or not cam then
+            return false
+        end
         local entityPos = mainPart.Position
         local _, onScreen = cam:WorldToViewportPoint(entityPos)
 
@@ -240,13 +241,13 @@ local function SpawnShocker()
         end
     end
 
-    local function dropDownAndDestroy(dropY)
+    local function dropDownAndDestroy(dropY, duration)
+        local moveTime = duration or 0.4
         mainPart.Anchored = true
-        mainPart.CanCollide = false
 
         tweenService:Create(
             mainPart,
-            TweenInfo.new(0.4, Enum.EasingStyle.Circular, Enum.EasingDirection.In),
+            TweenInfo.new(moveTime, Enum.EasingStyle.Circular, Enum.EasingDirection.In),
             {
                 CFrame = mainPart.CFrame + Vector3.new(0, dropY, 0)
             }
@@ -264,116 +265,93 @@ local function SpawnShocker()
 
         task.wait(1)
 
-        if entity then
+        if entity and entity.Parent then
             entity:Destroy()
         end
+        entity = nil
     end
 
-    task.wait(0.1)
+    local function triggerAvoidDrop()
+        GiveShockerAchievement()
+        dropDownAndDestroy(-20, 0.4)
+    end
 
     if not isPlayerLooking() then
-        GiveShockerAchievement()
-        dropDownAndDestroy(-20)
+        triggerAvoidDrop()
         return
     end
 
-    task.spawn(function()
-        local lastLookState = isPlayerLooking()
-        local timeSinceLastLook = 0
+    local elapsed = 0
+    local step = 0.05
+    while elapsed < 2 do
+        if not entity or not entity.Parent then
+            return
+        end
+        if not isPlayerLooking() then
+            triggerAvoidDrop()
+            return
+        end
+        task.wait(step)
+        elapsed += step
+    end
 
-        while entity and entity.Parent and not hasAttacked do
-            task.wait(0.05)
+    if not entity or not entity.Parent then
+        return
+    end
 
-            local currentLookState = isPlayerLooking()
-
-            if currentLookState then
-                if not lastLookState then
-                    lookingTime = 0
-                end
-
-                lookingTime = lookingTime + 0.05
-                timeSinceLastLook = 0
-            else
-                timeSinceLastLook = timeSinceLastLook + 0.05
-
-                if lookingTime > 0.00001
-                    and lookingTime < 1.9
-                    and timeSinceLastLook > 0.00001 then
-
-                    GiveShockerAchievement()
-                    dropDownAndDestroy(-20)
-                    break
-                end
-
-                if timeSinceLastLook > 0.5 then
-                    lookingTime = 0
+    if isPlayerLooking() then
+        pcall(function()
+            local statsFolder = ReplicatedStorage:FindFirstChild("GameStats")
+            if statsFolder then
+                local playerStat = statsFolder:FindFirstChild("Player_" .. Char.Name)
+                if playerStat and playerStat:FindFirstChild("Total") then
+                    local total = playerStat.Total
+                    if total:FindFirstChild("DeathCause") then
+                        total.DeathCause.Value = "Shocker"
+                    end
                 end
             end
+        end)
 
-            lastLookState = currentLookState
+        if attackSound then
+            attackSound:Play()
+        end
 
-            -- ATTACK LOGIC
-            if lookingTime >= 1.9 and not hasAttacked then
-                hasAttacked = true
+        mainPart.Anchored = true
 
-                pcall(function()
-                    local statsFolder = ReplicatedStorage:FindFirstChild("GameStats")
-                    if statsFolder then
-                        local playerStat = statsFolder:FindFirstChild("Player_" .. Char.Name)
-                        if playerStat and playerStat:FindFirstChild("Total") then
-                            local total = playerStat.Total
-                            if total:FindFirstChild("DeathCause") then
-                                total.DeathCause.Value = "Shocker"
-                            end
-                        end
-                    end
+        local attackTween = tweenService:Create(
+            mainPart,
+            TweenInfo.new(0.4, Enum.EasingStyle.Circular, Enum.EasingDirection.In),
+            {
+                CFrame = Root.CFrame
+            }
+        )
+
+        attackTween:Play()
+        attackTween.Completed:Wait()
+
+        if Hum and Hum.Health > 0 then
+            local diedFromShocker = (Hum.Health - 30) <= 0
+            Hum:TakeDamage(30)
+            camShake:Shake(cameraShaker.Presets.Explosion)
+
+            if diedFromShocker or Hum.Health <= 0 then
+                ForceShockerDeathHint(Char)
+                task.delay(0.05, function()
+                    ForceShockerDeathHint(Char)
                 end)
-
-                if attackSound then
-                    attackSound:Play()
-                end
-
-                mainPart.Anchored = true
-                mainPart.CanCollide = true
-
-                local attackTween = tweenService:Create(
-                    mainPart,
-                    TweenInfo.new(
-                        0.5,
-                        Enum.EasingStyle.Sine,
-                        Enum.EasingDirection.In
-                    ),
-                    {
-                        CFrame = Root.CFrame
-                    }
-                )
-
-                attackTween:Play()
-
-                task.delay(0.37, function()
-                    if Hum and Hum.Health > 0 then
-                        local diedFromShocker = (Hum.Health - 30) <= 0
-                        Hum:TakeDamage(30)
-                        camShake:Shake(cameraShaker.Presets.Explosion)
-
-                        if diedFromShocker or Hum.Health <= 0 then
-                            ForceShockerDeathHint(Char)
-                            task.delay(0.05, function()
-                                ForceShockerDeathHint(Char)
-                            end)
-                            task.delay(0.25, function()
-                                ForceShockerDeathHint(Char)
-                            end)
-                        end
-                    end
+                task.delay(0.25, function()
+                    ForceShockerDeathHint(Char)
                 end)
-
-                attackTween.Completed:Wait()
-                dropDownAndDestroy(-10)
-                break
             end
         end
-    end)
+
+        dropDownAndDestroy(-10, 0.4)
+        task.wait(1)
+        GiveShockerAchievement()
+    else
+        triggerAvoidDrop()
+    end
 end
 
 task.spawn(SpawnShocker)
