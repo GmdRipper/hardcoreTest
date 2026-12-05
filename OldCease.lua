@@ -59,6 +59,61 @@ G.LoadGithubModel = function(url, retryCount)
     return G.LoadGithubModel(url, retryCount + 1)
 end
 
+local activeCeaseMoveConn = nil
+
+local function setCeaseCFrame(entity, ambushPart, cf)
+    if typeof(entity) == "Instance" and entity:IsA("Model") then
+        if entity.PrimaryPart then
+            entity:PivotTo(cf)
+            return
+        end
+    end
+    if ambushPart and ambushPart.Parent then
+        ambushPart.CFrame = cf
+    end
+end
+
+local function dragCeaseToPos(entity, ambushPart, pos, speed)
+    if activeCeaseMoveConn then
+        activeCeaseMoveConn:Disconnect()
+        activeCeaseMoveConn = nil
+    end
+
+    local runService = game:GetService("RunService")
+    local targetPos = Vector3.new(pos.X, pos.Y, pos.Z)
+
+    activeCeaseMoveConn = runService.Stepped:Connect(function(_, step)
+        if not entity or not entity.Parent or not ambushPart or not ambushPart.Parent or not ambushPart.Anchored then
+            if activeCeaseMoveConn then
+                activeCeaseMoveConn:Disconnect()
+                activeCeaseMoveConn = nil
+            end
+            return
+        end
+
+        if entity:GetAttribute("NoAI") then
+            return
+        end
+
+        local currentPos = ambushPart.Position
+        local diff = targetPos - currentPos
+
+        if diff.Magnitude > 0.1 then
+            local stepDist = math.min(step * speed, diff.Magnitude)
+            setCeaseCFrame(entity, ambushPart, CFrame.new(currentPos + diff.Unit * stepDist))
+        else
+            if activeCeaseMoveConn then
+                activeCeaseMoveConn:Disconnect()
+                activeCeaseMoveConn = nil
+            end
+        end
+    end)
+
+    repeat
+        task.wait()
+    until not activeCeaseMoveConn or not activeCeaseMoveConn.Connected
+end
+
 local function Cease()
     if (workspace:FindFirstChild("Ambience_Seek") and workspace.Ambience_Seek.Playing) then
         return
@@ -77,11 +132,6 @@ local function Cease()
 
     camShake:Start()
 
-    local function GetTime(Distance, Speed)
-        local Time = Distance / Speed
-        return Time
-    end
-
     local function MakeNormal(Light)
         spawn(function()
             local lightcolor = Light.Color
@@ -90,9 +140,7 @@ local function Cease()
         end)
     end
 
-    local ambruhspeed = 40
-    local DEF_SPEED = 99999
-    local storer = ambruhspeed
+    local moveSpeed = 40
     local ambushheight = Vector3.new(0, 3, 0)
     local redtweeninfo = TweenInfo.new(0.5)
     local redinfo = {Color = Color3.new(0.454902, 0.529412, 1)}
@@ -117,18 +165,59 @@ local function Cease()
 
     if G.LoadGithubModel then
         entity = G.LoadGithubModel(rawUrl)
-        if entity then
-            entity.Parent = workspace
-        end
     end
 
     if not entity then return end
 
-    local ambush = entity:FindFirstChildWhichIsA("BasePart")
+    if entity:IsA("Model") then
+        entity.PrimaryPart = entity.PrimaryPart or entity:FindFirstChildWhichIsA("BasePart")
+        if entity.PrimaryPart then
+            entity.PrimaryPart.Anchored = true
+        end
+    end
+    entity:SetAttribute("NoAI", false)
+
+    local ambush = (entity:IsA("Model") and entity.PrimaryPart) or entity:FindFirstChildWhichIsA("BasePart")
     if not ambush then
         entity:Destroy()
         return
     end
+
+    ambush.Anchored = true
+
+    local gruh = workspace.CurrentRooms
+    local maxRoom = ReSt.GameData.LatestRoom.Value
+    local entityNodes = {}
+    for i = 1, maxRoom do
+        local room = gruh:FindFirstChild(tostring(i))
+        if room then
+            local nodes = room:FindFirstChild("Nodes")
+            if nodes then
+                local sortedNodes = nodes:GetChildren()
+                table.sort(sortedNodes, function(a, b)
+                    local numA = tonumber(a.Name)
+                    local numB = tonumber(b.Name)
+                    if numA and numB then
+                        return numA < numB
+                    end
+                    return a.Name < b.Name
+                end)
+
+                for _, node in ipairs(sortedNodes) do
+                    entityNodes[#entityNodes + 1] = node
+                end
+            end
+        end
+    end
+
+    if #entityNodes == 0 then
+        entity:Destroy()
+        return
+    end
+
+    local startNodeOffset = 50
+    setCeaseCFrame(entity, ambush, entityNodes[1].CFrame * CFrame.new(0, 0, startNodeOffset) + ambushheight)
+    entity.Parent = workspace
 
     if ambush:FindFirstChild("Rush") then
         ambush.Rush.Volume = 10
@@ -162,9 +251,9 @@ local function Cease()
 
     local function ForceCeaseDeathHint(playerObj)
         local hints = {
-            "You died to who you call Cease...",
-            "Its tactic is appearing after rush...",
-            "It sees through movement and can see anyone in wardrobes."
+            "Hmm..",
+            "I dont know who you died to...",
+            "Dont Move..?"
         }
 
         pcall(function()
@@ -228,36 +317,27 @@ local function Cease()
         game.TweenService:Create(ambush.Rush, TweenInfo.new(6), {Volume = 0.8}):Play()
     end
 
-    local gruh = workspace.CurrentRooms
-    ambruhspeed = DEF_SPEED
+    for nodeIdx = 1, #entityNodes do
+        if not ambush or not ambush.Parent then
+            break
+        end
 
-    for i = 1, ReSt.GameData.LatestRoom.Value do
-        local room = gruh:FindFirstChild(tostring(i))
-        if room then
-            local nodes = room:FindFirstChild("Nodes")
-            if nodes then
-                for v = 1, #nodes:GetChildren() do
-                    local waypoint = nodes:FindFirstChild(tostring(v))
-                    if waypoint then
-                        local Distance = (ambush.Position - waypoint.Position).magnitude
-                        local fakejays = game.TweenService:Create(
-                            ambush,
-                            TweenInfo.new(GetTime(Distance, ambruhspeed), Enum.EasingStyle.Linear, Enum.EasingDirection.Out, 0, false, 0),
-                            {CFrame = waypoint.CFrame + ambushheight}
-                        )
-                        fakejays:Play()
-                        fakejays.Completed:Wait()
-                        ambruhspeed = storer
+        local waypoint = entityNodes[nodeIdx]
+        if waypoint and waypoint.Parent then
+            dragCeaseToPos(entity, ambush, waypoint.Position + ambushheight, moveSpeed)
 
-                        if room.Name == tostring(ReSt.GameData.LatestRoom.Value) then
-                            pcall(function()
-                                room:WaitForChild("Door").ClientOpen:FireServer()
-                            end)
-                        end
-                    end
-                end
+            local room = waypoint:FindFirstAncestorWhichIsA("Model")
+            if room and room.Name == tostring(ReSt.GameData.LatestRoom.Value) then
+                pcall(function()
+                    room:WaitForChild("Door").ClientOpen:FireServer()
+                end)
             end
         end
+    end
+
+    if activeCeaseMoveConn then
+        activeCeaseMoveConn:Disconnect()
+        activeCeaseMoveConn = nil
     end
 
     pcall(function()
