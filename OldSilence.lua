@@ -1,5 +1,63 @@
 local G = getgenv()
 
+local function loadJumpImage(assetValue, cachePrefix)
+    if typeof(assetValue) ~= "string" then
+        return ""
+    end
+
+    if assetValue:match("^rbxassetid://") or assetValue:match("^rbxasset://") then
+        return assetValue
+    end
+
+    if assetValue:match("^https?://") and writefile and (getcustomasset or getsynasset) and isfile then
+        local fileName = (cachePrefix or "jump_img") .. ".png"
+        if not isfile(fileName) then
+            local ok, data = pcall(function()
+                return game:HttpGet(assetValue)
+            end)
+            if ok and data and #data > 0 then
+                pcall(function()
+                    writefile(fileName, data)
+                end)
+            end
+        end
+
+        if isfile(fileName) then
+            local ok, asset = pcall(function()
+                return (getcustomasset or getsynasset)(fileName)
+            end)
+            if ok and asset then
+                return asset
+            end
+        end
+    end
+
+    return assetValue
+end
+
+local function loadJumpSound(soundConfig)
+    if type(soundConfig) ~= "table" or not soundConfig[1] then
+        return nil
+    end
+
+    local sound = Instance.new("Sound")
+    local numberId = tostring(soundConfig[1]):gsub("%D", "")
+    sound.SoundId = "rbxassetid://" .. numberId
+    sound.Parent = workspace
+
+    if type(soundConfig[2]) == "table" then
+        for prop, val in pairs(soundConfig[2]) do
+            if prop ~= "SoundId" and prop ~= "Parent" then
+                pcall(function()
+                    sound[prop] = val
+                end)
+            end
+        end
+    end
+
+    return sound
+end
+
 G.LoadGithubModel = function(url)
     if not (writefile and getcustomasset and request) then
         return nil
@@ -53,7 +111,6 @@ G.LoadGithubModel = function(url)
     return nil
 end
 
--- SILENCE ACHIEVEMENT
 local SilenceAchievement = {
     Title = "Eyes Closed Ears open",
     Desc = "Stay silent or I wont be heard",
@@ -61,13 +118,7 @@ local SilenceAchievement = {
     Image = "rbxassetid://75011294666686",
 }
 
-local SILENCE_ACHIEVEMENT_FLAG = "SilenceAchievement"
-
 local function GiveSilenceAchievement()
-    if workspace:FindFirstChild(SILENCE_ACHIEVEMENT_FLAG) then
-        return
-    end
-
     local player = game:GetService("Players").LocalPlayer
     local tweenService = game:GetService("TweenService")
     local playerGui = player and player:FindFirstChild("PlayerGui")
@@ -78,11 +129,6 @@ local function GiveSilenceAchievement()
     if not template then
         return
     end
-
-    local obtainedBadge = Instance.new("BoolValue")
-    obtainedBadge.Name = SILENCE_ACHIEVEMENT_FLAG
-    obtainedBadge.Value = true
-    obtainedBadge.Parent = workspace
 
     task.spawn(function()
         local frame = template:Clone()
@@ -116,186 +162,211 @@ local function GiveSilenceAchievement()
     end)
 end
 
--- SILENCE JUMPSCARE
-local function playSilenceJumpscare()
-    local player = game:GetService("Players").LocalPlayer
+local SilenceJumpscareConfig = {
+    Image1 = "rbxassetid://11395251069",
+    Image2 = "rbxassetid://11395251069",
+    Shake = true,
+    Sound1 = {
+        10483790459,
+        { Volume = 0.5 },
+    },
+    Sound2 = {
+        10483837590,
+        { Volume = 0.5 },
+    },
+    Flashing = {
+        true,
+        Color3.fromRGB(48, 25, 52),
+    },
+    Tease = {
+        false,
+        Min = 1,
+        Max = 1,
+    },
+}
 
-    if not player then
-        return
-    end
+local function runSilenceJumpscare(config)
+    local tweenService = game:GetService("TweenService")
+    local coreGui = game:GetService("CoreGui")
 
-    local playerGui = player:FindFirstChildOfClass("PlayerGui")
+    local image1 = loadJumpImage(config.Image1, "silence_jump1")
+    local image2 = loadJumpImage(config.Image2, "silence_jump2")
+    local sound1 = config.Sound1 and loadJumpSound(config.Sound1) or nil
+    local sound2 = config.Sound2 and loadJumpSound(config.Sound2) or nil
 
-    if not playerGui then
-        return
-    end
+    local JumpscareGui = Instance.new("ScreenGui")
+    local Background = Instance.new("Frame")
+    local Face = Instance.new("ImageLabel")
 
-    local screenGui = Instance.new("ScreenGui")
-    screenGui.Name = "SilenceJumpscare"
-    screenGui.IgnoreGuiInset = true
-    screenGui.ResetOnSpawn = false
-    screenGui.DisplayOrder = 999999
-    screenGui.Parent = playerGui
+    JumpscareGui.Name = "JumpscareGui"
+    JumpscareGui.IgnoreGuiInset = true
+    JumpscareGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-    -- Purple flashing overlay
-    local flash = Instance.new("Frame")
-    flash.Name = "Flashing"
-    flash.Size = UDim2.fromScale(1, 1)
-    flash.Position = UDim2.fromScale(0, 0)
-    flash.BackgroundColor3 = Color3.fromRGB(48, 25, 52)
-    flash.BorderSizePixel = 0
-    flash.ZIndex = 1
-    flash.Parent = screenGui
+    Background.Name = "Background"
+    Background.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    Background.BorderSizePixel = 0
+    Background.Size = UDim2.new(1, 0, 1, 0)
+    Background.ZIndex = 999
 
-    -- First jumpscare image
-    local image1 = Instance.new("ImageLabel")
-    image1.Name = "Image1"
-    image1.AnchorPoint = Vector2.new(0.5, 0.5)
-    image1.Position = UDim2.fromScale(0.5, 0.5)
-    image1.Size = UDim2.fromScale(0.9, 0.9)
-    image1.BackgroundTransparency = 1
-    image1.Image = "rbxassetid://11395251069"
-    image1.ScaleType = Enum.ScaleType.Fit
-    image1.ImageTransparency = 0
-    image1.ZIndex = 2
-    image1.Parent = screenGui
+    Face.Name = "Face"
+    Face.AnchorPoint = Vector2.new(0.5, 0.5)
+    Face.BackgroundTransparency = 1
+    Face.Position = UDim2.new(0.5, 0, 0.5, 0)
+    Face.ResampleMode = Enum.ResamplerMode.Pixelated
+    Face.Size = UDim2.new(0, 150, 0, 150)
+    Face.Image = image1
 
-    -- Second jumpscare image
-    local image2 = Instance.new("ImageLabel")
-    image2.Name = "Image2"
-    image2.AnchorPoint = Vector2.new(0.5, 0.5)
-    image2.Position = UDim2.fromScale(0.5, 0.5)
-    image2.Size = UDim2.fromScale(0.9, 0.9)
-    image2.BackgroundTransparency = 1
-    image2.Image = "rbxassetid://11395251069"
-    image2.ScaleType = Enum.ScaleType.Fit
-    image2.ImageTransparency = 1
-    image2.ZIndex = 3
-    image2.Parent = screenGui
+    Face.Parent = Background
+    Background.Parent = JumpscareGui
 
-    -- Sound 1
-    local sound1 = Instance.new("Sound")
-    sound1.Name = "SilenceSound1"
-    sound1.SoundId = "rbxassetid://10483790459"
-    sound1.Volume = 0.5
-    sound1.Parent = screenGui
-
-    -- Sound 2
-    local sound2 = Instance.new("Sound")
-    sound2.Name = "SilenceSound2"
-    sound2.SoundId = "rbxassetid://10483837590"
-    sound2.Volume = 0.5
-    sound2.Parent = screenGui
-
-    -- Mute other game sounds during the jumpscare
-    local originalVolumes = {}
-
-    local function muteOtherSound(obj)
-        if obj:IsA("Sound")
-            and obj ~= sound1
-            and obj ~= sound2
-            and originalVolumes[obj] == nil then
-
-            originalVolumes[obj] = obj.Volume
-            obj.Volume = 0
-        end
-    end
-
-    for _, obj in ipairs(game:GetDescendants()) do
-        muteOtherSound(obj)
-    end
-
-    local muteConnection = game.DescendantAdded:Connect(function(obj)
-        muteOtherSound(obj)
+    local parentSuccess = pcall(function()
+        JumpscareGui.Parent = coreGui
     end)
-
-    local function restoreOtherSounds()
-        if muteConnection then
-            muteConnection:Disconnect()
-            muteConnection = nil
-        end
-
-        for sound, oldVolume in pairs(originalVolumes) do
-            pcall(function()
-                if sound.Parent then
-                    sound.Volume = oldVolume
-                end
-            end)
+    if not parentSuccess or not JumpscareGui.Parent then
+        local player = game:GetService("Players").LocalPlayer
+        local playerGui = player and player:FindFirstChildOfClass("PlayerGui")
+        if playerGui then
+            JumpscareGui.Parent = playerGui
         end
     end
 
-    -- Start both sounds together
-    local active = true
-    local startTime = os.clock()
+    local teaseConfig = config.Tease or { false, Min = 1, Max = 1 }
+    local absHeight = JumpscareGui.AbsoluteSize.Y
+    if absHeight <= 0 and workspace.CurrentCamera then
+        absHeight = workspace.CurrentCamera.ViewportSize.Y
+    end
+    if absHeight <= 0 then
+        absHeight = 720
+    end
 
-    pcall(function()
-        sound1:Play()
+    local minTeaseSize = absHeight / 5
+    local maxTeaseSize = absHeight / 2.5
+
+    if teaseConfig[1] then
+        local teaseAmount = math.random(teaseConfig.Min or 1, teaseConfig.Max or 1)
+
+        if sound1 then
+            sound1:Play()
+        end
+
+        for _ = teaseConfig.Min or 1, teaseAmount do
+            task.wait(math.random(100, 200) / 100)
+
+            local growFactor = (maxTeaseSize - minTeaseSize) / math.max(teaseAmount, 1)
+            Face.Size = UDim2.new(0, Face.AbsoluteSize.X + growFactor, 0, Face.AbsoluteSize.Y + growFactor)
+        end
+
+        task.wait(math.random(100, 200) / 100)
+    end
+
+    if config.Flashing and config.Flashing[1] then
+        task.spawn(function()
+            while JumpscareGui.Parent do
+                Background.BackgroundColor3 = config.Flashing[2] or Color3.fromRGB(48, 25, 52)
+                task.wait(math.random(25, 100) / 1000)
+                Background.BackgroundColor3 = Color3.new(0, 0, 0)
+                task.wait(math.random(25, 100) / 1000)
+            end
+        end)
+    end
+
+    if config.Shake then
+        task.spawn(function()
+            local origin = Face.Position
+
+            while JumpscareGui.Parent do
+                Face.Position = origin + UDim2.new(0, math.random(-10, 10), 0, math.random(-10, 10))
+                Face.Rotation = math.random(-5, 5)
+
+                task.wait()
+            end
+        end)
+    end
+
+    Face.Image = image2
+    Face.Size = UDim2.new(0, maxTeaseSize, 0, maxTeaseSize)
+
+    if sound2 then
         sound2:Play()
-    end)
+    end
 
-    -- Image shake and flashing
-    task.spawn(function()
-        while active and screenGui.Parent do
-            local elapsed = os.clock() - startTime
-
-            -- Switch image after 0.35 seconds
-            if elapsed >= 0.35 and image1.ImageTransparency == 0 then
-                image1.ImageTransparency = 1
-                image2.ImageTransparency = 0
-            end
-
-            -- Shake the visible image
-            local offsetX = math.random(-15, 15)
-            local offsetY = math.random(-15, 15)
-
-            local currentImage
-
-            if image2.ImageTransparency == 0 then
-                currentImage = image2
-            else
-                currentImage = image1
-            end
-
-            currentImage.Position = UDim2.new(
-                0.5, offsetX,
-                0.5, offsetY
-            )
-
-            -- Purple and black flashes
-            if math.floor(elapsed * 10) % 2 == 0 then
-                flash.BackgroundColor3 = Color3.fromRGB(48, 25, 52)
-            else
-                flash.BackgroundColor3 = Color3.new(0, 0, 0)
-            end
-
-            flash.BackgroundTransparency = 0
-
-            task.wait(0.04)
-        end
-    end)
+    tweenService:Create(
+        Face,
+        TweenInfo.new(0.75),
+        {
+            Size = UDim2.new(0, absHeight * 3, 0, absHeight * 3),
+            ImageTransparency = 0.5
+        }
+    ):Play()
 
     task.wait(0.75)
+    JumpscareGui:Destroy()
 
-    active = false
+    if sound1 then
+        sound1:Destroy()
+    end
 
-    -- Remove the jumpscare instantly
-    restoreOtherSounds()
-
-    if screenGui then
-        screenGui:Destroy()
+    if sound2 then
+        sound2:Destroy()
     end
 end
 
-local function Silence()
-    local currentRooms = workspace.CurrentRooms
-    local latestRoom = game.ReplicatedStorage.GameData.LatestRoom
-    local ambruhspeed = 15
-    local ambruhheight = Vector3.new(0, 3.4, 0)
-    local DEF_SPEED = 99999
-    local storer = ambruhspeed
-    local entity = nil
-    local killed = false
+local activeMovementConn = nil
 
+local function setEntityCFrame(entity, entityPart, cf)
+    if typeof(entity) == "Instance" and entity:IsA("Model") then
+        if entity.PrimaryPart then
+            entity:PivotTo(cf)
+            return
+        end
+    end
+    if entityPart and entityPart.Parent then
+        entityPart.CFrame = cf
+    end
+end
+
+local function dragEntityToPos(entity, entityPart, pos, speed)
+    if activeMovementConn then
+        activeMovementConn:Disconnect()
+        activeMovementConn = nil
+    end
+
+    local runService = game:GetService("RunService")
+    local targetPos = Vector3.new(pos.X, pos.Y, pos.Z)
+
+    activeMovementConn = runService.Stepped:Connect(function(_, step)
+        if not entity or not entity.Parent or not entityPart or not entityPart.Parent then
+            if activeMovementConn then
+                activeMovementConn:Disconnect()
+                activeMovementConn = nil
+            end
+            return
+        end
+
+        if entity:GetAttribute("NoAI") then
+            return
+        end
+
+        local currentPos = entityPart.Position
+        local diff = targetPos - currentPos
+
+        if diff.Magnitude > 0.1 then
+            local stepDist = math.min(step * speed, diff.Magnitude)
+            setEntityCFrame(entity, entityPart, CFrame.new(currentPos + diff.Unit * stepDist))
+        else
+            if activeMovementConn then
+                activeMovementConn:Disconnect()
+                activeMovementConn = nil
+            end
+        end
+    end)
+
+    repeat
+        task.wait()
+    until not activeMovementConn or not activeMovementConn.Connected
+end
+
+local function Silence()
     if not game.ReplicatedStorage:FindFirstChild("ClientModules") then
         return
     end
@@ -309,28 +380,68 @@ local function Silence()
     end
 
     local required = require(game.ReplicatedStorage.ClientModules.Module_Events)
-    currentRooms = workspace:FindFirstChild("CurrentRooms")
+    local currentRooms = workspace:FindFirstChild("CurrentRooms")
+    local moveSpeed = 15
+    local heightOffset = 0
+    local heightVector = Vector3.new(0, 3.4 + heightOffset, 0)
+    local entity = nil
+    local killed = false
 
     local rawUrl = "https://raw.githubusercontent.com/Francisco1692qzd/RevivedOldHardcore/main/oldSilence.rbxm"
 
     if G.LoadGithubModel then
         entity = G.LoadGithubModel(rawUrl)
-
-        if entity then
-            entity.Parent = workspace
-        end
     end
 
     if not entity then
         return
     end
 
-    local entityPart = entity:FindFirstChildWhichIsA("BasePart")
+    if entity:IsA("Model") then
+        entity.PrimaryPart = entity.PrimaryPart or entity:FindFirstChildWhichIsA("BasePart")
+        if entity.PrimaryPart then
+            entity.PrimaryPart.Anchored = true
+        end
+    end
+    entity:SetAttribute("NoAI", false)
+
+    local entityPart = (entity:IsA("Model") and entity.PrimaryPart) or entity:FindFirstChildWhichIsA("BasePart")
 
     if not entityPart then
         entity:Destroy()
         return
     end
+
+    entityPart.Anchored = true
+
+    local entityNodes = {}
+    for _, room in ipairs(currentRooms:GetChildren()) do
+        local nodes = room:FindFirstChild("Nodes")
+        if nodes then
+            local sortedNodes = nodes:GetChildren()
+            table.sort(sortedNodes, function(a, b)
+                local numA = tonumber(a.Name)
+                local numB = tonumber(b.Name)
+                if numA and numB then
+                    return numA < numB
+                end
+                return a.Name < b.Name
+            end)
+
+            for _, node in ipairs(sortedNodes) do
+                entityNodes[#entityNodes + 1] = node
+            end
+        end
+    end
+
+    if #entityNodes == 0 then
+        entity:Destroy()
+        return
+    end
+
+    local startNodeOffset = 50
+    setEntityCFrame(entity, entityPart, entityNodes[1].CFrame * CFrame.new(0, 0, startNodeOffset) + heightVector)
+    entity.Parent = workspace
 
     task.wait(1)
 
@@ -365,10 +476,6 @@ local function Silence()
         return false
     end
 
-    local function GetTime(dist, speed)
-        return dist / speed
-    end
-
     local function ForceSilenceDeathHint(char)
         local ReplicatedStorage = game:GetService("ReplicatedStorage")
         local hints = {
@@ -401,7 +508,6 @@ local function Silence()
         end)
     end
 
-    -- Death detection
     task.spawn(function()
         while entity ~= nil and entityPart ~= nil and entity.Parent do
             task.wait(0.1)
@@ -431,7 +537,9 @@ local function Silence()
                         end
                     end)
 
-                    pcall(playSilenceJumpscare)
+                    pcall(function()
+                        runSilenceJumpscare(SilenceJumpscareConfig)
+                    end)
 
                     ForceSilenceDeathHint(character)
 
@@ -455,44 +563,31 @@ local function Silence()
         end
     end)
 
-    ambruhspeed = DEF_SPEED
-
-    for i = 1, latestRoom.Value + 4 do
-        local room = currentRooms:FindFirstChild(tostring(i))
-
-        if room and room:FindFirstChild("Nodes") then
-            local nodes = room:FindFirstChild("Nodes")
-
-            required.breakLights(room)
-
-            for v = 1, #nodes:GetChildren() do
-                local node = nodes:FindFirstChild(tostring(v))
-
-                if node and node:IsA("BasePart") then
-                    local dist = (entityPart.Position - node.Position).Magnitude
-
-                    local movementTween = game.TweenService:Create(
-                        entityPart,
-                        TweenInfo.new(
-                            GetTime(dist, ambruhspeed),
-                            Enum.EasingStyle.Linear,
-                            Enum.EasingDirection.Out,
-                            0,
-                            false,
-                            0
-                        ),
-                        {
-                            CFrame = node.CFrame + ambruhheight
-                        }
-                    )
-
-                    movementTween:Play()
-                    movementTween.Completed:Wait()
-
-                    ambruhspeed = storer
-                end
-            end
+    local enteredRooms = {}
+    for nodeIdx = 1, #entityNodes do
+        if not entityPart or not entityPart.Parent then
+            break
         end
+
+        local node = entityNodes[nodeIdx]
+        if node and node.Parent then
+            local room = node:FindFirstAncestorWhichIsA("Model")
+            if room and not table.find(enteredRooms, room) then
+                table.insert(enteredRooms, room)
+                pcall(function()
+                    if required.breakLights then
+                        required.breakLights(room)
+                    end
+                end)
+            end
+
+            dragEntityToPos(entity, entityPart, node.Position + heightVector, moveSpeed)
+        end
+    end
+
+    if activeMovementConn then
+        activeMovementConn:Disconnect()
+        activeMovementConn = nil
     end
 
     if entity then
@@ -500,13 +595,7 @@ local function Silence()
     end
     task.wait(0.02)
 
-    local player = game.Players.LocalPlayer
-    local character = player and player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-
-    if not killed and humanoid and humanoid.Health > 0 then
-        GiveSilenceAchievement()
-    end
+    GiveSilenceAchievement()
 end
 
 pcall(Silence)
