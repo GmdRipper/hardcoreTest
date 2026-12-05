@@ -165,7 +165,8 @@ local function Ripper()
     local ambruhspeed = 100
     local DEF_SPEED = 99999
     local storer = ambruhspeed
-    local ambruhheight = Vector3.new(0, 1.2, 0)
+    local ambruhheight = Vector3.new(0, 5, 0)
+    local shakeRadius = 80
 
     local cameraShaker = require(repStorage.CameraShaker)
     local camera = workspace.CurrentCamera
@@ -219,12 +220,18 @@ local function Ripper()
         return
     end
 
-    for _, v in pairs(currentRooms:GetDescendants()) do
-        if v:IsA("Light") then
-            game.TweenService:Create(v, tweenLights, color):Play()
+    local currentRoomNum = tonumber(latestRoom.Value) or 0
+    for _, room in ipairs(currentRooms:GetChildren()) do
+        local roomNum = tonumber(room.Name)
+        if roomNum and roomNum <= currentRoomNum then
+            for _, v in ipairs(room:GetDescendants()) do
+                if v:IsA("Light") then
+                    game.TweenService:Create(v, tweenLights, color):Play()
 
-            if v.Parent.Name == "LightFixture" then
-                game.TweenService:Create(v.Parent, tweenLights, color):Play()
+                    if v.Parent and v.Parent.Name == "LightFixture" then
+                        game.TweenService:Create(v.Parent, tweenLights, color):Play()
+                    end
+                end
             end
         end
     end
@@ -304,6 +311,8 @@ local function Ripper()
                     ImageLabel.ImageTransparency = 1.000
 
                     coroutine.wrap(function()
+                        GiveRipperAchievement()
+
                         local char = v.Character
                         local ripper = entityPart
 
@@ -439,10 +448,6 @@ local function Ripper()
 
                         if humanoid and humanoid.Health > 0 then
                             humanoid:TakeDamage(100)
-
-                            if humanoid.Health > 0 then
-                                humanoid.Health = 0
-                            end
                         end
 
                         task.delay(0.05, function()
@@ -457,7 +462,7 @@ local function Ripper()
 
             if v.Character ~= nil
                 and v.Character:FindFirstChild("HumanoidRootPart")
-                and (entityPart.Position - v.Character.HumanoidRootPart.Position).Magnitude <= 60 then
+                and (entityPart.Position - v.Character.HumanoidRootPart.Position).Magnitude <= shakeRadius then
 
                 camShake:Start()
                 camShake:ShakeOnce(15, 25, 0, 2, 1, 6)
@@ -550,7 +555,6 @@ local function Ripper()
 
     game.Debris:AddItem(entity, 5)
 
-    task.wait(0.1)
     GiveRipperAchievement()
 end
 
