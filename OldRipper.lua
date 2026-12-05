@@ -154,6 +154,69 @@ local function GiveRipperAchievement()
     end)
 end
 
+local activeRipperMoveConn = nil
+
+local function setRipperCFrame(entity, entityPart, cf)
+    if typeof(entity) == "Instance" and entity:IsA("Model") then
+        if entity.PrimaryPart then
+            entity:PivotTo(cf)
+            return
+        end
+    end
+    if entityPart and entityPart.Parent then
+        entityPart.CFrame = cf
+    end
+end
+
+local function dragRipperToPos(entity, entityPart, pos, speed, shouldBreak)
+    if activeRipperMoveConn then
+        activeRipperMoveConn:Disconnect()
+        activeRipperMoveConn = nil
+    end
+
+    local runService = game:GetService("RunService")
+    local targetPos = Vector3.new(pos.X, pos.Y, pos.Z)
+
+    activeRipperMoveConn = runService.Stepped:Connect(function(_, step)
+        if shouldBreak and shouldBreak() then
+            if activeRipperMoveConn then
+                activeRipperMoveConn:Disconnect()
+                activeRipperMoveConn = nil
+            end
+            return
+        end
+
+        if not entity or not entity.Parent or not entityPart or not entityPart.Parent or not entityPart.Anchored then
+            if activeRipperMoveConn then
+                activeRipperMoveConn:Disconnect()
+                activeRipperMoveConn = nil
+            end
+            return
+        end
+
+        if entity:GetAttribute("NoAI") then
+            return
+        end
+
+        local currentPos = entityPart.Position
+        local diff = targetPos - currentPos
+
+        if diff.Magnitude > 0.1 then
+            local stepDist = math.min(step * speed, diff.Magnitude)
+            setRipperCFrame(entity, entityPart, CFrame.new(currentPos + diff.Unit * stepDist))
+        else
+            if activeRipperMoveConn then
+                activeRipperMoveConn:Disconnect()
+                activeRipperMoveConn = nil
+            end
+        end
+    end)
+
+    repeat
+        task.wait()
+    until not activeRipperMoveConn or not activeRipperMoveConn.Connected or (shouldBreak and shouldBreak())
+end
+
 local function Ripper()
     local breakMove = false
     local killed = false
@@ -162,9 +225,7 @@ local function Ripper()
     local latestRoom = gameData.LatestRoom
     local currentRooms = workspace.CurrentRooms
     local entity = nil
-    local ambruhspeed = 100
-    local DEF_SPEED = 99999
-    local storer = ambruhspeed
+    local moveSpeed = 100
     local ambruhheight = Vector3.new(0, 5, 0)
     local shakeRadius = 80
 
@@ -185,14 +246,107 @@ local function Ripper()
 
     if G.LoadGithubModel then
         entity = G.LoadGithubModel(rawUrl)
-
-        if entity then
-            entity.Parent = workspace
-        end
     end
 
     if not entity then
         return
+    end
+
+    if entity:IsA("Model") then
+        entity.PrimaryPart = entity.PrimaryPart or entity:FindFirstChildWhichIsA("BasePart")
+        if entity.PrimaryPart then
+            entity.PrimaryPart.Anchored = true
+        end
+    end
+    entity:SetAttribute("NoAI", false)
+
+    local entityPart = (entity:IsA("Model") and entity.PrimaryPart) or entity:FindFirstChildWhichIsA("BasePart")
+
+    if not entityPart then
+        entity:Destroy()
+        return
+    end
+
+    entityPart.Anchored = true
+
+    local entityNodes = {}
+    local knownNodes = {}
+
+    local function updateRipperNodes()
+        local currentRoomNum = tonumber(latestRoom.Value) or 0
+        local roomModels = {}
+
+        for _, room in ipairs(currentRooms:GetChildren()) do
+            local roomNum = tonumber(room.Name)
+            if roomNum and roomNum <= currentRoomNum then
+                table.insert(roomModels, {num = roomNum, model = room})
+            end
+        end
+
+        table.sort(roomModels, function(a, b)
+            return a.num < b.num
+        end)
+
+        for _, item in ipairs(roomModels) do
+            local nodes = item.model:FindFirstChild("Nodes")
+            if nodes then
+                local sortedNodes = nodes:GetChildren()
+                table.sort(sortedNodes, function(a, b)
+                    local numA = tonumber(a.Name)
+                    local numB = tonumber(b.Name)
+                    if numA and numB then
+                        return numA < numB
+                    end
+                    return a.Name < b.Name
+                end)
+
+                for _, node in ipairs(sortedNodes) do
+                    if node and node.Parent and not knownNodes[node] then
+                        knownNodes[node] = true
+                        entityNodes[#entityNodes + 1] = node
+                    end
+                end
+            end
+        end
+    end
+
+    updateRipperNodes()
+
+    if #entityNodes == 0 then
+        entity:Destroy()
+        return
+    end
+
+    local startNodeOffset = 50
+    setRipperCFrame(entity, entityPart, entityNodes[1].CFrame * CFrame.new(0, 0, startNodeOffset) + ambruhheight)
+    entity.Parent = workspace
+
+    local connections = {}
+    table.insert(connections, latestRoom.Changed:Connect(function()
+        task.spawn(function()
+            task.wait(0.1)
+            if not breakMove and entity and entity.Parent then
+                updateRipperNodes()
+            end
+        end)
+    end))
+
+    table.insert(connections, currentRooms.ChildAdded:Connect(function(child)
+        task.spawn(function()
+            local nodes = child:WaitForChild("Nodes", 3)
+            if nodes and not breakMove and entity and entity.Parent then
+                updateRipperNodes()
+            end
+        end)
+    end))
+
+    local function cleanupConnections()
+        for _, conn in ipairs(connections) do
+            pcall(function()
+                conn:Disconnect()
+            end)
+        end
+        table.clear(connections)
     end
 
     local tweenLights = TweenInfo.new(1)
@@ -212,13 +366,6 @@ local function Ripper()
 
     spawnSound:Play()
     game.Debris:AddItem(spawnSound, 16)
-
-    local entityPart = entity:FindFirstChildWhichIsA("BasePart")
-
-    if not entityPart then
-        entity:Destroy()
-        return
-    end
 
     local currentRoomNum = tonumber(latestRoom.Value) or 0
     for _, room in ipairs(currentRooms:GetChildren()) do
@@ -259,10 +406,6 @@ local function Ripper()
         else
             return false
         end
-    end
-
-    local function GetTime(dist, speed)
-        return dist / speed
     end
 
     local function ForceRipperDeathHint(char)
@@ -489,73 +632,57 @@ local function Ripper()
         ):Play()
     end
 
-    ambruhspeed = DEF_SPEED
-
-    for i = 1, latestRoom.Value do
-        local room = currentRooms:FindFirstChild(tostring(i))
-
-        if room and room:FindFirstChild("Nodes") then
-            local nodes = room.Nodes
-
-            for v_idx = 1, #nodes:GetChildren() do
-                local node = nodes:FindFirstChild(tostring(v_idx))
-
-                if node then
-                    if breakMove then
-                        break
-                    end
-
-                    local dist = (entityPart.Position - node.Position).Magnitude
-
-                    local bruh = game.TweenService:Create(
-                        entityPart,
-                        TweenInfo.new(
-                            GetTime(dist, ambruhspeed),
-                            Enum.EasingStyle.Linear,
-                            Enum.EasingDirection.Out,
-                            0,
-                            false,
-                            0
-                        ),
-                        {
-                            CFrame = node.CFrame + ambruhheight
-                        }
-                    )
-
-                    bruh:Play()
-                    bruh.Completed:Wait()
-
-                    ambruhspeed = storer
-
-                    if room.Name == tostring(latestRoom.Value) then
-                        pcall(function()
-                            room.Door.ClientOpen:FireServer()
-                        end)
-                    end
-                end
-            end
-        end
-
-        if breakMove then
+    local nodeIdx = 1
+    while nodeIdx <= #entityNodes do
+        if breakMove or not entityPart or not entityPart.Parent then
             break
         end
+
+        updateRipperNodes()
+
+        local node = entityNodes[nodeIdx]
+        if node and node.Parent then
+            dragRipperToPos(entity, entityPart, node.Position + ambruhheight, moveSpeed, function()
+                return breakMove
+            end)
+
+            local room = node:FindFirstAncestorWhichIsA("Model")
+            if room and room.Name == tostring(latestRoom.Value) then
+                pcall(function()
+                    room.Door.ClientOpen:FireServer()
+                end)
+            end
+
+            updateRipperNodes()
+        end
+
+        nodeIdx += 1
     end
 
-    local slam = Instance.new("Sound", entityPart)
-    slam.Volume = 10
-    slam.SoundId = "rbxassetid://1837829565"
+    cleanupConnections()
 
-    camShake:Shake(cameraShaker.Presets.Explosion)
-    slam:Play()
+    if activeRipperMoveConn then
+        activeRipperMoveConn:Disconnect()
+        activeRipperMoveConn = nil
+    end
 
-    task.wait(1)
+    if not breakMove then
+        local slam = Instance.new("Sound", entityPart)
+        slam.Volume = 10
+        slam.SoundId = "rbxassetid://1837829565"
 
-    entityPart.Anchored = false
-    entityPart.CanCollide = false
+        camShake:Shake(cameraShaker.Presets.Explosion)
+        slam:Play()
 
-    game.Debris:AddItem(entity, 5)
+        task.wait(1)
 
-    GiveRipperAchievement()
+        entityPart.Anchored = false
+        entityPart.CanCollide = false
+
+        game.Debris:AddItem(entity, 5)
+
+        GiveRipperAchievement()
+    end
 end
 
 task.spawn(Ripper)
