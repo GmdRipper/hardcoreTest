@@ -366,7 +366,7 @@ function Depth()
             end
         local Depth = Creator.createEntity({
             CustomName = "Depth", -- Custom name of your entity
-            Model = "https://github.com/firerygames055/Doors-hard-mode-Fixed/raw/refs/heads/main/Depth.rbxm", -- Can be GitHub file or rbxassetid
+            Model = "https://github.com/GmdRipper/hardcoreTest/blob/main/Depth%20hard%20mode.rbxm?raw=true", -- Can be GitHub file or rbxassetid
             Speed = 350, -- Percentage, 100 = default Rush speed
             DelayTime = 5,
             KillRange=100,-- Time before starting cycles (seconds)
