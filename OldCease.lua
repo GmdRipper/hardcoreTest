@@ -186,24 +186,18 @@ local function Cease()
     ambush.Anchored = true
 
     local gruh = workspace.CurrentRooms
-    local maxRoom = ReSt.GameData.LatestRoom.Value
+    local currentRoomNum = tonumber(ReSt.GameData.LatestRoom.Value) or 0
     local entityNodes = {}
-    for i = 1, maxRoom do
-        local room = gruh:FindFirstChild(tostring(i))
-        if room then
-            local nodes = room:FindFirstChild("Nodes")
-            if nodes then
-                local sortedNodes = nodes:GetChildren()
-                table.sort(sortedNodes, function(a, b)
-                    local numA = tonumber(a.Name)
-                    local numB = tonumber(b.Name)
-                    if numA and numB then
-                        return numA < numB
-                    end
-                    return a.Name < b.Name
-                end)
+    local knownNodes = {}
 
-                for _, node in ipairs(sortedNodes) do
+    for i = 1, currentRoomNum do
+        local room = gruh:FindFirstChild(tostring(i))
+        if room and room:FindFirstChild("Nodes") then
+            local nodes = room.Nodes
+            for v_idx = 1, #nodes:GetChildren() do
+                local node = nodes:FindFirstChild(tostring(v_idx))
+                if node and node.Parent and not knownNodes[node] then
+                    knownNodes[node] = true
                     entityNodes[#entityNodes + 1] = node
                 end
             end
@@ -215,8 +209,7 @@ local function Cease()
         return
     end
 
-    local startNodeOffset = 50
-    setCeaseCFrame(entity, ambush, entityNodes[1].CFrame * CFrame.new(0, 0, startNodeOffset) + ambushheight)
+    setCeaseCFrame(entity, ambush, entityNodes[1].CFrame + ambushheight)
     entity.Parent = workspace
 
     if ambush:FindFirstChild("Rush") then
